@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hasecrets"
+version = "0.1.0"
+description = "Find plaintext passwords, tokens and missing !secret names in a Home Assistant config"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+keywords = ["home-assistant", "secrets", "yaml", "security", "homelab"]
+classifiers = [
+    "Environment :: Console",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
+
+[project.urls]
+Homepage = "https://github.com/subnetsmith/hasecrets"
+Issues = "https://github.com/subnetsmith/hasecrets/issues"
+
+[project.scripts]
+hasecrets = "hasecrets:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
