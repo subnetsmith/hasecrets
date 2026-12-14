@@ -1,0 +1,16 @@
+- alias: Doorbell pressed
+  trigger:
+    - platform: webhook
+      webhook_id: doorbell-ring-12345
+  action:
+    - service: notify.phone
+      data:
+        message: Someone is at the door
+- alias: Camera login
+  trigger:
+    - platform: time
+      at: "07:00:00"
+  action:
+    - service: camera.enable
+      data:
+        password: !secret camera_pass

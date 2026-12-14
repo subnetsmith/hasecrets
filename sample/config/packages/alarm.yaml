@@ -1,0 +1,4 @@
+alarm_control_panel:
+  - platform: manual
+    name: House alarm
+    code: !secret alarm_code

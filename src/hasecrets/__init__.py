@@ -24,7 +24,7 @@ SEVERITY_ORDER = {"ERROR": 0, "HIGH": 1, "MEDIUM": 2, "INFO": 3}
 SECRET_KEYS = {
     "password", "passwd", "api_key", "apikey", "api_secret", "access_token",
     "token", "client_secret", "secret", "private_key", "auth_key", "app_key",
-    "consumer_secret", "pin", "passcode",
+    "consumer_secret", "pin", "passcode", "authorization",
 }
 SECRET_SUFFIXES = ("_password", "_token", "_secret", "_api_key", "_apikey")
 # Anyone who knows a webhook_id can trigger that automation from outside.
@@ -68,7 +68,7 @@ def literal_value(raw):
         end = v.find(v[0], 1)
         v = v[1:end] if end > 0 else v[1:]
     else:
-        v = re.split(r"\s+#", v, maxsplit=1)[0].strip()
+        v = re.split(r"(?:^|\s+)#", v, maxsplit=1)[0].strip()
     if not v or v.startswith(("!", "{{", "{%", "|", ">", "&", "*")):
         return None
     return v

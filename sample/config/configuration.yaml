@@ -1,0 +1,26 @@
+# Made-up example config for hasecrets. No real hosts or keys.
+homeassistant:
+  name: Example Home
+  packages: !include_dir_named packages
+
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 172.30.33.0/24
+
+mqtt:
+  broker: mqtt.example.internal
+  username: homeassistant
+  password: hunter2-example
+
+weather:
+  - platform: openweathermap
+    api_key: !secret openweather_key
+
+rest_command:
+  notify_dashboard:
+    url: "https://dashboard.example.internal/api/notify"
+    headers:
+      Authorization: "Bearer eyJhbGciOiJIUzI1NiJ9.eyJleGFtcGxlIjoidHJ1ZSJ9.ZXhhbXBsZXNpZ25hdHVyZQ"
+
+automation: !include automations.yaml
