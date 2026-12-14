@@ -135,6 +135,11 @@ def check_file(root, path, lines, secrets_by_file, used):
             else:
                 findings.append(Finding("ERROR", "missing-secret", name, n,
                     f"!secret {ref} is not in any secrets.yaml Home Assistant would read; it will not start"))
+        # A token is the most specific finding (it also needs revoking), so it goes first.
+        if JWT.search(line):
+            findings.append(Finding("HIGH", "token", name, n,
+                "looks like a long-lived access token; move it to secrets.yaml and revoke the old one"))
+            continue
         m = KEY_LINE.match(line)
         value = literal_value(m.group(2)) if m else None
         if value is not None and is_secret_key(m.group(1)):
@@ -144,10 +149,6 @@ def check_file(root, path, lines, secrets_by_file, used):
         if value is not None and m.group(1).lower() in WEBHOOK_KEYS:
             findings.append(Finding("MEDIUM", "plaintext-webhook", name, n,
                 "webhook_id is written in the file; anyone who sees it can trigger the automation"))
-            continue
-        if JWT.search(line):
-            findings.append(Finding("HIGH", "token", name, n,
-                "looks like a long-lived access token; move it to secrets.yaml and revoke the old one"))
     return findings
 
 
