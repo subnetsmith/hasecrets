@@ -110,3 +110,27 @@ def test_cli_exit_codes(tmp_path, capsys):
     write(tmp_path, "configuration.yaml", "password: abc\n")
     assert main([str(tmp_path), "--no-git"]) == 1
     assert "plaintext" in capsys.readouterr().out
+
+
+def test_null_and_booleans_are_not_secrets(tmp_path):
+    write(tmp_path, "configuration.yaml", "a:\n  password: null\n  token: ~\n  secret: false\n  pin: Off\n")
+    findings, _ = audit(tmp_path, use_git=False)
+    assert findings == []
+
+
+def test_quoted_secret_is_plain_text(tmp_path):
+    write(tmp_path, "configuration.yaml", 'a:\n  api_key: "!secret k"\n  b: \'!secret k\'\n')
+    write(tmp_path, "secrets.yaml", "k: 1\n")
+    findings, _ = audit(tmp_path, use_git=False)
+    # The quoted refs do not count as using k, so it is also unused.
+    assert rules(findings) == [("quoted-secret", "configuration.yaml", 2),
+                               ("quoted-secret", "configuration.yaml", 3),
+                               ("unused", "secrets.yaml", 1)]
+
+
+def test_zigbee2mqtt_secret_file(tmp_path):
+    # Zigbee2MQTT quotes '!secret.yaml name' on purpose and keeps values in secret.yaml.
+    write(tmp_path, "zigbee2mqtt/configuration.yaml", "mqtt:\n  password: '!secret.yaml password'\n")
+    write(tmp_path, "zigbee2mqtt/secret.yaml", "password: example\n")
+    findings, _ = audit(tmp_path, use_git=False)
+    assert findings == []

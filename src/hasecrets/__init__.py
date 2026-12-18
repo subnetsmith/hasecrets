@@ -16,7 +16,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 SEVERITY_ORDER = {"ERROR": 0, "HIGH": 1, "MEDIUM": 2, "INFO": 3}
 
@@ -37,6 +37,11 @@ MAX_FILE_BYTES = 5 * 1024 * 1024  # a config file bigger than this is not a conf
 
 KEY_LINE = re.compile(r"^\s*(?:-\s+)?([A-Za-z0-9_\-]+)\s*:(?:\s+(.*))?$")
 SECRET_REF = re.compile(r"!secret\s+([A-Za-z0-9_\-]+)")
+# Inside quotes a tag is just text: YAML hands Home Assistant the words "!secret name".
+# (Zigbee2MQTT's '!secret.yaml name' is meant to be quoted and does not match this.)
+QUOTED_REF = re.compile(r"""(['"])\s*!secret\s+[A-Za-z0-9_\-]+\s*\1""")
+# YAML null and booleans: an empty or switched-off setting, not a written-down secret.
+NOT_A_SECRET = {"null", "~", "true", "false", "yes", "no", "on", "off"}
 # Long-lived access tokens are JWTs: three base64url parts, the first starts "eyJ" ('{"').
 JWT = re.compile(r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}")
 
@@ -69,7 +74,7 @@ def literal_value(raw):
         v = v[1:end] if end > 0 else v[1:]
     else:
         v = re.split(r"(?:^|\s+)#", v, maxsplit=1)[0].strip()
-    if not v or v.startswith(("!", "{{", "{%", "|", ">", "&", "*")):
+    if not v or v.lower() in NOT_A_SECRET or v.startswith(("!", "{{", "{%", "|", ">", "&", "*")):
         return None
     return v
 
@@ -128,13 +133,17 @@ def check_file(root, path, lines, secrets_by_file, used):
     for n, line in enumerate(lines, 1):
         if line.lstrip().startswith("#"):
             continue
+        if QUOTED_REF.search(line):
+            findings.append(Finding("ERROR", "quoted-secret", name, n,
+                "!secret is inside quotes, so the value is the text '!secret ...' itself; remove the quotes"))
+            continue
         for ref in SECRET_REF.findall(line):
             owner = next((s for s in secret_chain(root, path) if ref in secrets_by_file.get(s, {})), None)
             if owner:
                 used.add((owner, ref))
             else:
                 findings.append(Finding("ERROR", "missing-secret", name, n,
-                    f"!secret {ref} is not in any secrets.yaml Home Assistant would read; it will not start"))
+                    f"!secret {ref} is not in secrets.yaml in this folder or a parent; loading this file will fail"))
         # A token is the most specific finding (it also needs revoking), so it goes first.
         if JWT.search(line):
             findings.append(Finding("HIGH", "token", name, n,
@@ -148,7 +157,7 @@ def check_file(root, path, lines, secrets_by_file, used):
             continue
         if value is not None and m.group(1).lower() in WEBHOOK_KEYS:
             findings.append(Finding("MEDIUM", "plaintext-webhook", name, n,
-                "webhook_id is written in the file; anyone who sees it can trigger the automation"))
+                "webhook_id works like a password: anyone who knows it can trigger the automation (from outside too if local_only: false)"))
     return findings
 
 
@@ -181,11 +190,14 @@ def audit(root, use_git=True):
     files = {p: read_lines(p) for p in find_yaml(root)}
     secrets_by_file = {p: parse_secrets(lines) for p, lines in files.items()
                        if os.path.basename(p) == "secrets.yaml"}
+    # Zigbee2MQTT keeps its own secrets in secret.yaml (singular): guard it like
+    # secrets.yaml, but its names are not Home Assistant's, so no unused check.
+    z2m_secrets = {p for p in files if os.path.basename(p) == "secret.yaml"}
     in_git = use_git and git(root, "rev-parse", "--is-inside-work-tree") == 0
 
     findings, used = [], set()
     for path, lines in files.items():
-        if path in secrets_by_file:
+        if path in secrets_by_file or path in z2m_secrets:
             findings += check_secrets_file(root, path, in_git)
         else:
             findings += check_file(root, path, lines, secrets_by_file, used)
