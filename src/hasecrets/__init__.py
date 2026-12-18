@@ -9,6 +9,8 @@ can see.
 """
 
 import argparse
+import difflib
+import json
 import os
 import re
 import stat
@@ -16,7 +18,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 
 SEVERITY_ORDER = {"ERROR": 0, "HIGH": 1, "MEDIUM": 2, "INFO": 3}
 
@@ -33,6 +35,10 @@ WEBHOOK_KEYS = {"webhook_id"}
 # Folders Home Assistant manages itself or that are not config: .storage holds
 # tokens on purpose, deps/tts/www are caches and web files.
 SKIP_DIRS = {"deps", "tts", "www", "node_modules", "custom_components", "__pycache__", "backups"}
+# Where a config folder usually is, checked in this order when no folder is given:
+# the current folder, Home Assistant OS / Docker (/config; newer add-ons also mount
+# it as /homeassistant), and a Python "core" install (~/.homeassistant).
+DEFAULT_PLACES = (".", "/config", "/homeassistant", "~/.homeassistant")
 MAX_FILE_BYTES = 5 * 1024 * 1024  # a config file bigger than this is not a config file
 
 KEY_LINE = re.compile(r"^\s*(?:-\s+)?([A-Za-z0-9_\-]+)\s*:(?:\s+(.*))?$")
@@ -53,6 +59,7 @@ class Finding:
     path: str  # relative to the config folder, with forward slashes
     line: int  # 0 when the finding is about the whole file
     message: str
+    fix: str = ""  # the exact change to make; never contains the secret itself
 
 
 def is_secret_key(key):
@@ -127,37 +134,62 @@ def secret_chain(root, path):
     return chain
 
 
+def secret_name(section, key):
+    """A name to suggest for secrets.yaml, e.g. mqtt + password -> mqtt_password."""
+    name = f"{section}_{key}" if section and section != key else key
+    return re.sub(r"[^a-z0-9_]", "_", name.lower())
+
+
 def check_file(root, path, lines, secrets_by_file, used):
     findings = []
     name = rel(root, path)
+    chain = secret_chain(root, path)
+    # Secrets this file could use, for "did you mean" on a typo.
+    visible = [k for s in chain for k in secrets_by_file.get(s, {})]
+    # Where to tell the user to add a secret: the nearest secrets.yaml that exists.
+    target = next((rel(root, s) for s in chain if s in secrets_by_file), "secrets.yaml")
+    section = ""  # the top-level key we are under, for naming suggested secrets
     for n, line in enumerate(lines, 1):
         if line.lstrip().startswith("#"):
             continue
-        if QUOTED_REF.search(line):
+        m = KEY_LINE.match(line)
+        if m and line[:1] not in (" ", "\t", "-"):
+            section = m.group(1)
+        q = QUOTED_REF.search(line)
+        if q:
             findings.append(Finding("ERROR", "quoted-secret", name, n,
-                "!secret is inside quotes, so the value is the text '!secret ...' itself; remove the quotes"))
+                "!secret is inside quotes, so the value is the text '!secret ...' itself",
+                "remove the quotes: " + line.replace(q.group(0), q.group(0)[1:-1].strip()).strip()))
             continue
         for ref in SECRET_REF.findall(line):
-            owner = next((s for s in secret_chain(root, path) if ref in secrets_by_file.get(s, {})), None)
+            owner = next((s for s in chain if ref in secrets_by_file.get(s, {})), None)
             if owner:
                 used.add((owner, ref))
-            else:
-                findings.append(Finding("ERROR", "missing-secret", name, n,
-                    f"!secret {ref} is not in secrets.yaml in this folder or a parent; loading this file will fail"))
+                continue
+            close = difflib.get_close_matches(ref, visible, n=1)
+            findings.append(Finding("ERROR", "missing-secret", name, n,
+                f"!secret {ref} is not in secrets.yaml in this folder or a parent; loading this file will fail",
+                f"did you mean !secret {close[0]}?" if close else f"add a line `{ref}: <value>` to {target}"))
+        key = m.group(1) if m else "token"
         # A token is the most specific finding (it also needs revoking), so it goes first.
         if JWT.search(line):
             findings.append(Finding("HIGH", "token", name, n,
-                "looks like a long-lived access token; move it to secrets.yaml and revoke the old one"))
+                "a long-lived access token is written in the file",
+                f"{key}: !secret {secret_name(section, key)} with the old value in {target}, "
+                "then delete the old token under Profile > Security in Home Assistant"))
             continue
-        m = KEY_LINE.match(line)
         value = literal_value(m.group(2)) if m else None
-        if value is not None and is_secret_key(m.group(1)):
+        if value is not None and is_secret_key(key):
+            suggested = secret_name(section, key)
             findings.append(Finding("HIGH", "plaintext", name, n,
-                f"{m.group(1)} is written in the file; move it to secrets.yaml and use !secret"))
+                f"{key} is written in the file",
+                f"{key}: !secret {suggested}   and in {target}:   {suggested}: <the value>"))
             continue
-        if value is not None and m.group(1).lower() in WEBHOOK_KEYS:
+        if value is not None and key.lower() in WEBHOOK_KEYS:
             findings.append(Finding("MEDIUM", "plaintext-webhook", name, n,
-                "webhook_id works like a password: anyone who knows it can trigger the automation (from outside too if local_only: false)"))
+                "webhook_id works like a password: anyone who knows it can trigger the automation",
+                "keep local_only: true (the default) and use a long random ID, e.g. from "
+                "python -c \"import secrets; print(secrets.token_urlsafe(24))\""))
     return findings
 
 
@@ -175,13 +207,15 @@ def check_secrets_file(root, path, in_git):
     if in_git:
         if git(root, "ls-files", "--error-unmatch", "--", os.path.abspath(path)) == 0:
             findings.append(Finding("HIGH", "committed", name, 0,
-                "is tracked by git; remove it from the repo and change every secret in it (history keeps old copies)"))
+                "is tracked by git; old copies stay in the history",
+                f"git rm --cached {name} && echo {os.path.basename(path)} >> .gitignore, then change every password in it"))
         elif git(root, "check-ignore", "-q", "--", os.path.abspath(path)) == 1:
             findings.append(Finding("MEDIUM", "not-ignored", name, 0,
-                "is not in .gitignore; one `git add .` would commit it"))
+                "is not in .gitignore; one `git add .` would commit it",
+                f"echo {os.path.basename(path)} >> .gitignore"))
     if os.name == "posix" and os.stat(path).st_mode & stat.S_IROTH:
         findings.append(Finding("MEDIUM", "readable", name, 0,
-            "can be read by every user on this machine; chmod 600 it"))
+            "can be read by every user on this machine", f"chmod 600 {name}"))
     return findings
 
 
@@ -205,33 +239,77 @@ def audit(root, use_git=True):
         for secret, n in names.items():
             if (path, secret) not in used:
                 findings.append(Finding("INFO", "unused", rel(root, path), n,
-                    f"{secret} is not used by any file here (fine if ESPHome or another tool reads it)"))
+                    f"{secret} is not used by any file here",
+                    "fine if ESPHome or another tool reads it; otherwise delete the line"))
     findings.sort(key=lambda f: (SEVERITY_ORDER[f.severity], f.path, f.line))
     return findings, len(files)
 
 
+def find_config():
+    """The first usual place that holds a configuration.yaml, or None."""
+    for place in DEFAULT_PLACES:
+        folder = os.path.expanduser(place)
+        if os.path.isfile(os.path.join(folder, "configuration.yaml")):
+            return folder
+    return None
+
+
+COLOURS = {"ERROR": "31;1", "HIGH": "31", "MEDIUM": "33", "INFO": "34"}
+
+
+def use_colour(stream):
+    # Colour only for a person at a terminal; https://no-color.org asks tools to respect NO_COLOR.
+    if os.environ.get("NO_COLOR") or not stream.isatty():
+        return False
+    if os.name == "nt":
+        os.system("")  # fixed empty command: the usual way to switch on ANSI colours in the Windows console
+    return True
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="hasecrets", description=__doc__.splitlines()[0])
-    ap.add_argument("config", nargs="?", default=".", help="Home Assistant config folder (default: .)")
+    ap.add_argument("config", nargs="?",
+                    help="Home Assistant config folder (default: the first of " + ", ".join(DEFAULT_PLACES)
+                    + " that has a configuration.yaml)")
     ap.add_argument("--no-git", action="store_true", help="skip the git checks")
     ap.add_argument("--quiet", "-q", action="store_true", help="hide INFO findings")
+    ap.add_argument("--json", action="store_true", help="print the findings as JSON, for scripts")
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args(argv)
 
-    if not os.path.isdir(args.config):
-        print(f"hasecrets: {args.config} is not a folder", file=sys.stderr)
+    folder = args.config
+    if folder is None:
+        folder = find_config()
+        if folder is None:
+            print("hasecrets: no configuration.yaml in " + ", ".join(DEFAULT_PLACES)
+                  + ".\nGive the folder: hasecrets /path/to/config", file=sys.stderr)
+            return 2
+        print(f"hasecrets: reading {os.path.abspath(folder)}", file=sys.stderr)
+    if not os.path.isdir(folder):
+        print(f"hasecrets: {folder} is not a folder", file=sys.stderr)
         return 2
-    findings, count = audit(args.config, use_git=not args.no_git)
+    findings, count = audit(folder, use_git=not args.no_git)
     if count == 0:
-        print(f"hasecrets: no .yaml files under {args.config}", file=sys.stderr)
+        print(f"hasecrets: no .yaml files under {folder}", file=sys.stderr)
         return 2
     shown = [f for f in findings if not (args.quiet and f.severity == "INFO")]
-    for f in shown:
-        where = f"{f.path}:{f.line}" if f.line else f.path
-        print(f"{f.severity:<6} {where:<28} {f.rule:<17} {f.message}")
     counts = {s: sum(f.severity == s for f in findings) for s in SEVERITY_ORDER}
-    summary = ", ".join(f"{c} {s.lower()}" for s, c in counts.items() if c) or "nothing found"
-    print(f"\n{count} YAML files checked: {summary}")
+    if args.json:
+        print(json.dumps({"config": os.path.abspath(folder), "files": count,
+                          "counts": {s.lower(): c for s, c in counts.items()},
+                          "findings": [f.__dict__ for f in shown]}, indent=2))
+    else:
+        colour = use_colour(sys.stdout)
+        for f in shown:
+            where = f"{f.path}:{f.line}" if f.line else f.path
+            sev = f"{f.severity:<6}"
+            if colour:
+                sev = f"\033[{COLOURS[f.severity]}m{sev}\033[0m"
+            print(f"{sev} {where:<22} {f.rule:<17} {f.message}")
+            if f.fix:
+                print(f"{'':<6} {'':<22} {'fix:':<17} {f.fix}")
+        summary = ", ".join(f"{c} {s.lower()}" for s, c in counts.items() if c) or "nothing found"
+        print(f"\n{count} YAML files checked: {summary}")
     return 1 if any(f.severity != "INFO" for f in findings) else 0
 
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hasecrets"
-version = "0.1.1"
+version = "0.2.0"
 description = "Find plaintext passwords, tokens and missing !secret names in a Home Assistant config"
 readme = "README.md"
 license = {text = "MIT"}

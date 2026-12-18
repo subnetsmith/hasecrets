@@ -134,3 +134,37 @@ def test_zigbee2mqtt_secret_file(tmp_path):
     write(tmp_path, "zigbee2mqtt/secret.yaml", "password: example\n")
     findings, _ = audit(tmp_path, use_git=False)
     assert findings == []
+
+
+def test_fix_lines(tmp_path):
+    write(tmp_path, "configuration.yaml",
+          "mqtt:\n  password: hunter2\nweather:\n  api_key: !secret wether_key\n")
+    write(tmp_path, "secrets.yaml", "weather_key: x\n")
+    by_rule = {f.rule: f for f in audit(tmp_path, use_git=False)[0]}
+    assert by_rule["plaintext"].fix.startswith("password: !secret mqtt_password")
+    assert "hunter2" not in by_rule["plaintext"].fix  # never repeat the secret
+    assert by_rule["missing-secret"].fix == "did you mean !secret weather_key?"
+
+
+def test_json_output(tmp_path, capsys):
+    import json
+    write(tmp_path, "configuration.yaml", "mqtt:\n  password: abc\n")
+    assert main([str(tmp_path), "--no-git", "--json"]) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data["counts"]["high"] == 1 and data["findings"][0]["rule"] == "plaintext"
+
+
+def test_finds_config_with_no_argument(tmp_path, monkeypatch, capsys):
+    import hasecrets
+    monkeypatch.setattr(hasecrets, "DEFAULT_PLACES", (str(tmp_path / "none"), str(tmp_path)))
+    assert main(["--no-git"]) == 2  # no configuration.yaml in either place yet
+    capsys.readouterr()
+    write(tmp_path, "configuration.yaml", "x: 1\n")
+    assert main(["--no-git"]) == 0
+    assert "reading" in capsys.readouterr().err
+
+
+def test_no_colour_when_piped(tmp_path, capsys):
+    write(tmp_path, "configuration.yaml", "password: abc\n")
+    main([str(tmp_path), "--no-git"])
+    assert "\033[" not in capsys.readouterr().out
