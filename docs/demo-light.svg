@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="821" height="323" viewBox="0 0 821 323" role="img" aria-label="user@lab: ~/hasecrets">
+<defs><clipPath id="win"><rect width="821" height="323" rx="9"/></clipPath></defs>
+<g clip-path="url(#win)">
+<rect width="821" height="323" fill="#ffffff"/>
+<rect width="821" height="36" fill="#ebebeb"/><line x1="0" y1="36.5" x2="821" y2="36.5" stroke="#d6d6d6"/>
+<text x="410.5" y="23" text-anchor="middle" fill="#2e3436" font-family="Ubuntu, Cantarell, 'Segoe UI', sans-serif" font-size="13" font-weight="700">user@lab: ~/hasecrets</text>
+<circle cx="743" cy="18" r="9" fill="#d8d8d8"/><line x1="739" y1="18" x2="747" y2="18" stroke="#2e3436" stroke-width="1.4"/><circle cx="771" cy="18" r="9" fill="#d8d8d8"/><rect x="767" y="14" width="8" height="8" fill="none" stroke="#2e3436" stroke-width="1.3"/><circle cx="799" cy="18" r="9" fill="#e95420"/><path d="M795.5 14.5 L802.5 21.5 M802.5 14.5 L795.5 21.5" stroke="#ffffff" stroke-width="1.5"/>
+<g font-family="'Ubuntu Mono', 'DejaVu Sans Mono', 'Liberation Mono', ui-monospace, Consolas, monospace" font-size="13">
+<text x="22" y="72" xml:space="preserve"><tspan fill="#26a269" font-weight="700">user@lab</tspan><tspan fill="#171421">:</tspan><tspan fill="#12488b" font-weight="700">~/hasecrets</tspan><tspan fill="#171421">$ hasecrets --no-git sample/config</tspan></text>
+<text x="22" y="91" xml:space="preserve"><tspan fill="#171421">ERROR  automations.yaml:16          missing-secret    !secret camera_pass is not in secrets.yaml in</tspan></text>
+<text x="22" y="110" xml:space="preserve"><tspan fill="#171421">    this folder or a parent; loading this file will fail</tspan></text>
+<text x="22" y="129" xml:space="preserve"><tspan fill="#c01c28" font-weight="700">HIGH</tspan><tspan fill="#171421">   configuration.yaml:14        plaintext         password is written in the file; move it to</tspan></text>
+<text x="22" y="148" xml:space="preserve"><tspan fill="#171421">       secrets.yaml and use !secret</tspan></text>
+<text x="22" y="167" xml:space="preserve"><tspan fill="#c01c28" font-weight="700">HIGH</tspan><tspan fill="#171421">   configuration.yaml:24        token             looks like a long-lived access token; move it</tspan></text>
+<text x="22" y="186" xml:space="preserve"><tspan fill="#171421">       to secrets.yaml and revoke the old one</tspan></text>
+<text x="22" y="205" xml:space="preserve"><tspan fill="#986a00" font-weight="700">MEDIUM</tspan><tspan fill="#171421"> automations.yaml:4           plaintext-webhook webhook_id works like a password: anyone who</tspan></text>
+<text x="22" y="224" xml:space="preserve"><tspan fill="#171421">       knows it can trigger the automation (from outside too if local_only: false)</tspan></text>
+<text x="22" y="243" xml:space="preserve"><tspan fill="#1c71d8" font-weight="700">INFO</tspan><tspan fill="#171421">   secrets.yaml:2               unused            old_router_password is not used by any file</tspan></text>
+<text x="22" y="262" xml:space="preserve"><tspan fill="#171421">       here (fine if ESPHome or another tool reads it)</tspan></text>
+<text x="22" y="281" xml:space="preserve"></text>
+<text x="22" y="300" xml:space="preserve"><tspan fill="#171421">5 YAML files checked: 1 error, 2 high, 1 medium, 1 info</tspan></text>
+</g>
+</g>
+<rect x="0.5" y="0.5" width="820" height="322" rx="9" fill="none" stroke="#c8c8c8"/>
+</svg>

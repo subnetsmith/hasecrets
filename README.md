@@ -2,17 +2,12 @@
 
 [![tests](https://github.com/subnetsmith/hasecrets/actions/workflows/ci.yml/badge.svg)](https://github.com/subnetsmith/hasecrets/actions/workflows/ci.yml)
 
-Checks a Home Assistant config folder for passwords and tokens written in plain YAML, `!secret` names that will stop Home Assistant from starting, and a `secrets.yaml` that git could publish.
+Checks a Home Assistant config folder for passwords and tokens written in plain YAML, `!secret` names that will break the config on the next restart, and a `secrets.yaml` that git could publish.
 
-```
-$ hasecrets -q --no-git sample/config
-ERROR  automations.yaml:16          missing-secret    !secret camera_pass is not in any secrets.yaml Home Assistant would read; it will not start
-HIGH   configuration.yaml:14        plaintext         password is written in the file; move it to secrets.yaml and use !secret
-HIGH   configuration.yaml:24        token             looks like a long-lived access token; move it to secrets.yaml and revoke the old one
-MEDIUM automations.yaml:4           plaintext-webhook webhook_id is written in the file; anyone who sees it can trigger the automation
-
-5 YAML files checked: 1 error, 2 high, 1 medium, 1 info
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.svg">
+  <img alt="Terminal: hasecrets --no-git sample/config, with its real output on the included sample: a missing !secret, a plaintext MQTT password, a long-lived token and a webhook ID" src="docs/demo-light.svg">
+</picture>
 
 On a Home Assistant OS or Docker install, run it on the config folder: `hasecrets /config`.
 
@@ -30,10 +25,10 @@ The folder `sample/config` is a made-up config with a few mistakes in it. `--no-
 
 ```
 $ hasecrets --no-git sample/config
-ERROR  automations.yaml:16          missing-secret    !secret camera_pass is not in any secrets.yaml Home Assistant would read; it will not start
+ERROR  automations.yaml:16          missing-secret    !secret camera_pass is not in secrets.yaml in this folder or a parent; loading this file will fail
 HIGH   configuration.yaml:14        plaintext         password is written in the file; move it to secrets.yaml and use !secret
 HIGH   configuration.yaml:24        token             looks like a long-lived access token; move it to secrets.yaml and revoke the old one
-MEDIUM automations.yaml:4           plaintext-webhook webhook_id is written in the file; anyone who sees it can trigger the automation
+MEDIUM automations.yaml:4           plaintext-webhook webhook_id works like a password: anyone who knows it can trigger the automation (from outside too if local_only: false)
 INFO   secrets.yaml:2               unused            old_router_password is not used by any file here (fine if ESPHome or another tool reads it)
 
 5 YAML files checked: 1 error, 2 high, 1 medium, 1 info
@@ -60,12 +55,14 @@ Exit codes: 0 nothing above INFO, 1 something found, 2 not a folder or no YAML f
 
 ## Why it's useful
 
-Many people share their Home Assistant config on GitHub or paste it into forum posts. One password left in `configuration.yaml`, or a `secrets.yaml` committed once, puts the keys to their house online. A typo in a `!secret` name only shows up when Home Assistant refuses to start after a restart.
+Many people share their Home Assistant config on GitHub or paste it into forum posts. One password left in `configuration.yaml`, or a `secrets.yaml` committed once, puts the keys to their house online. A typo in a `!secret` name only shows up as a config error after the next restart.
 
 ## How it works
 
 - It walks the config folder for `.yaml` files, skipping `.storage`, `deps`, `tts`, `www` and `custom_components`, and reads them line by line. It does not need a YAML library because it only looks at `key: value` lines and `!secret` tags.
 - A value counts as plaintext when the key is a credential name (`password`, `api_key`, `token`, `*_password`, ...) and the value is a literal, not a tag like `!secret` or `!env_var` and not a template.
+- `password: "!secret name"` in quotes is flagged: YAML does not read tags inside quotes, so Home Assistant gets the text itself. `null`, `~` and `true`/`false` values are not counted as secrets.
+- Zigbee2MQTT's `secret.yaml` gets the same git and file-mode checks as `secrets.yaml`, and its quoted `'!secret.yaml name'` style is left alone.
 - Long-lived access tokens are JWTs, so any `eyJ...x.y.z` string outside `secrets.yaml` is flagged wherever it is.
 - For each `!secret name` it searches `secrets.yaml` in the file's own folder and then each parent folder up to the config folder, the same order Home Assistant uses.
 - Git checks run `git ls-files` and `git check-ignore` with an argument list, never through a shell. On Linux and macOS it also flags a `secrets.yaml` other users can read.
