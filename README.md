@@ -6,10 +6,10 @@ Checks a Home Assistant config folder for passwords and tokens written in plain 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.svg">
-  <img alt="Terminal: hasecrets --no-git sample/config, with its real output on the included sample: a missing !secret, a plaintext MQTT password, a long-lived token and a webhook ID" src="docs/demo-light.svg">
+  <img alt="Terminal: hasecrets --no-git -q sample/config, with its real output on the included sample: a missing !secret, a plaintext MQTT password, a long-lived token and a webhook ID" src="docs/demo-light.svg">
 </picture>
 
-On a Home Assistant OS or Docker install, run it on the config folder: `hasecrets /config`.
+Run it with no folder and it looks in the usual places: the current folder, `/config` (Home Assistant OS and Docker), `/homeassistant` and `~/.homeassistant`.
 
 ## Install
 
@@ -21,37 +21,63 @@ Python 3.9 or newer. No other dependencies.
 
 ## Use
 
-The folder `sample/config` is a made-up config with a few mistakes in it. `--no-git` is used here because the sample sits inside this repo.
+The folder `sample/config` is a made-up config with a few mistakes in it. `--no-git` is used here because the sample sits inside this repo, and `-q` hides INFO lines.
+
+Inside the config folder (here a copy of the sample on Linux), no arguments needed:
 
 ```
-$ hasecrets --no-git sample/config
-ERROR  automations.yaml:16          missing-secret    !secret camera_pass is not in secrets.yaml in this folder or a parent; loading this file will fail
-HIGH   configuration.yaml:14        plaintext         password is written in the file; move it to secrets.yaml and use !secret
-HIGH   configuration.yaml:24        token             looks like a long-lived access token; move it to secrets.yaml and revoke the old one
-MEDIUM automations.yaml:4           plaintext-webhook webhook_id works like a password: anyone who knows it can trigger the automation (from outside too if local_only: false)
-INFO   secrets.yaml:2               unused            old_router_password is not used by any file here (fine if ESPHome or another tool reads it)
+$ cd /tmp/demo/config
+$ hasecrets -q --no-git
+hasecrets: reading /tmp/demo/config
+ERROR  automations.yaml:16    missing-secret    !secret camera_pass is not in secrets.yaml in this folder or a parent; loading this file will fail
+       fix: did you mean !secret camera_password?
+HIGH   configuration.yaml:14  plaintext         password is written in the file
+       fix: password: !secret mqtt_password   and in secrets.yaml:   mqtt_password: <the value>
+HIGH   configuration.yaml:24  token             a long-lived access token is written in the file
+       fix: Authorization: !secret rest_command_authorization with the old value in secrets.yaml, then delete the old token under Profile > Security in Home Assistant
+MEDIUM automations.yaml:4     plaintext-webhook webhook_id works like a password: anyone who knows it can trigger the automation
+       fix: keep local_only: true (the default) and use a long random ID, e.g. from python -c "import secrets; print(secrets.token_urlsafe(24))"
 
-5 YAML files checked: 1 error, 2 high, 1 medium, 1 info
+5 YAML files checked: 1 error, 2 high, 1 medium, 2 info
 ```
 
-A clean folder, with `-q` to hide INFO lines:
-
-```
-$ hasecrets --no-git -q sample/config/packages
-
-2 YAML files checked: nothing found
-```
+Every finding has a `fix:` line with the exact change. It never prints the secret itself.
 
 If your config folder is a git repo (many people back it up to GitHub), it also checks that `secrets.yaml` is ignored and was never committed:
 
 ```
 $ hasecrets -q .
-HIGH   secrets.yaml                 committed         is tracked by git; remove it from the repo and change every secret in it (history keeps old copies)
+HIGH   secrets.yaml           committed         is tracked by git; old copies stay in the history
+       fix: git rm --cached secrets.yaml && echo secrets.yaml >> .gitignore, then change every password in it
 
-3 YAML files checked: 1 high, 1 info
+2 YAML files checked: 1 high
 ```
 
-Exit codes: 0 nothing above INFO, 1 something found, 2 not a folder or no YAML files. So it fits in a pre-commit hook or a cron job.
+For scripts, `--json` prints the same findings (start of the real output):
+
+```
+$ hasecrets --no-git --json -q sample/config
+{
+  "config": "sample/config",
+  "files": 5,
+  "counts": {
+    "error": 1,
+    "high": 2,
+    "medium": 1,
+    "info": 2
+  },
+  "findings": [
+    {
+      "severity": "ERROR",
+      "rule": "missing-secret",
+      "path": "automations.yaml",
+      "line": 16,
+      "message": "!secret camera_pass is not in secrets.yaml in this folder or a parent; loading this file will fail",
+      "fix": "did you mean !secret camera_password?"
+    },
+```
+
+Exit codes: 0 nothing above INFO, 1 something found, 2 no config folder or no YAML files. So it fits in a pre-commit hook or a cron job. Colours only show in a terminal, and `NO_COLOR=1` turns them off.
 
 ## Why it's useful
 
@@ -64,7 +90,11 @@ Many people share their Home Assistant config on GitHub or paste it into forum p
 - `password: "!secret name"` in quotes is flagged: YAML does not read tags inside quotes, so Home Assistant gets the text itself. `null`, `~` and `true`/`false` values are not counted as secrets.
 - Zigbee2MQTT's `secret.yaml` gets the same git and file-mode checks as `secrets.yaml`, and its quoted `'!secret.yaml name'` style is left alone.
 - Long-lived access tokens are JWTs, so any `eyJ...x.y.z` string outside `secrets.yaml` is flagged wherever it is.
-- For each `!secret name` it searches `secrets.yaml` in the file's own folder and then each parent folder up to the config folder, the same order Home Assistant uses.
+- For each `!secret name` it searches `secrets.yaml` in the file's own folder and then each parent folder up to the config folder, the same order Home Assistant uses:
+
+  ![The sample config as a folder tree: packages/alarm.yaml uses !secret alarm_code; the arrows show packages/secrets.yaml is searched first, then secrets.yaml in the config folder](docs/lookup.svg)
+
+  If the name is not found, it suggests the closest name that is (a typo is the usual cause).
 - Git checks run `git ls-files` and `git check-ignore` with an argument list, never through a shell. On Linux and macOS it also flags a `secrets.yaml` other users can read.
 
 ## Limits

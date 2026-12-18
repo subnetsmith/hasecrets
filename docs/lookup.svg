@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="290" viewBox="0 0 720 290" font-family="'DejaVu Sans Mono', 'Liberation Mono', Consolas, monospace" font-size="14">
+  <title>Where Home Assistant looks for a !secret: the file's own folder first, then each parent folder, stopping at the folder with configuration.yaml</title>
+  <style>
+    .bg { fill: #ffffff; stroke: #d0d7de; }
+    .fg { fill: #1f2328; }
+    .dim { fill: #59636e; }
+    .acc { fill: #0969da; }
+    .red { fill: #cf222e; }
+    .line { stroke: #0969da; fill: none; stroke-width: 1.5; }
+    .head { fill: #0969da; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; stroke: #30363d; }
+      .fg { fill: #e6edf3; }
+      .dim { fill: #8b949e; }
+      .acc { fill: #58a6ff; }
+      .red { fill: #f85149; }
+      .line { stroke: #58a6ff; }
+      .head { fill: #58a6ff; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path class="head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="719" height="289"/>
+
+  <text class="dim" x="24" y="30">Where a !secret is looked up (the sample config in this repo)</text>
+
+  <g>
+    <text class="fg" x="24" y="66">config/</text>
+    <text class="fg" x="24" y="96">├── configuration.yaml</text>
+    <text class="fg" x="24" y="126">├── secrets.yaml</text>
+    <text class="fg" x="24" y="156">└── packages/</text>
+    <text class="fg" x="60" y="186">├── alarm.yaml   <tspan class="acc">code: !secret alarm_code</tspan></text>
+    <text class="fg" x="60" y="216">└── secrets.yaml</text>
+  </g>
+
+  <!-- 1: own folder -->
+  <path class="line" d="M428,181 H452 V211 H210" marker-end="url(#arrow)"/>
+  <text class="acc" x="230" y="234">1. the file's own folder first</text>
+  <!-- 2: parent folder -->
+  <path class="line" d="M452,181 V121 H180" marker-end="url(#arrow)"/>
+  <text class="acc" x="200" y="114">2. then each parent folder</text>
+
+  <text class="dim" x="24" y="262">3. it stops at the folder that holds configuration.yaml.</text>
+  <text class="red" x="48" y="280">Not found in any of them: hasecrets reports ERROR missing-secret.</text>
+</svg>
