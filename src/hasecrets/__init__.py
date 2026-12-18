@@ -295,7 +295,7 @@ def main(argv=None):
     shown = [f for f in findings if not (args.quiet and f.severity == "INFO")]
     counts = {s: sum(f.severity == s for f in findings) for s in SEVERITY_ORDER}
     if args.json:
-        print(json.dumps({"config": os.path.abspath(folder), "files": count,
+        print(json.dumps({"config": folder, "files": count,
                           "counts": {s.lower(): c for s, c in counts.items()},
                           "findings": [f.__dict__ for f in shown]}, indent=2))
     else:
@@ -307,7 +307,7 @@ def main(argv=None):
                 sev = f"\033[{COLOURS[f.severity]}m{sev}\033[0m"
             print(f"{sev} {where:<22} {f.rule:<17} {f.message}")
             if f.fix:
-                print(f"{'':<6} {'':<22} {'fix:':<17} {f.fix}")
+                print(f"{'':<7}fix: {f.fix}")
         summary = ", ".join(f"{c} {s.lower()}" for s, c in counts.items() if c) or "nothing found"
         print(f"\n{count} YAML files checked: {summary}")
     return 1 if any(f.severity != "INFO" for f in findings) else 0
